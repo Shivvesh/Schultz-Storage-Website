@@ -23,6 +23,7 @@ export default function Footer() {
           <a href={business.tenantPortal} target="_blank" rel="noreferrer" className="py-2 hover:text-sign">
             Customer Portal
           </a>
+          <a href="/admin" className="btn btn-red">Admin Sign In</a>
         </nav>
       </div>
       <div>
