@@ -27,7 +27,7 @@ import {
   X,
 } from 'lucide-react'
 import { get, post } from './api'
-import { FullLoader, Modal, Notice, RecoveryCodes, cn, formatRelative } from './ui'
+import { FullLoader, Modal, Notice, RecoveryCodes, ToastProvider, cn, formatRelative } from './ui'
 import DashboardPage from './pages/DashboardPage'
 import UnitsPage from './pages/UnitsPage'
 import ReservationsPage from './pages/ReservationsPage'
@@ -1530,7 +1530,7 @@ function AdminShell() {
         </header>
         <SessionBanner />
         <main id="adm-content" className="adm-content">
-          <Outlet />
+          <ToastProvider><Outlet /></ToastProvider>
         </main>
       </div>
 
