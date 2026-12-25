@@ -11,6 +11,54 @@ const { url, close } = await serve()
 const browser = await chromium.launch()
 let failed = 0
 
+// Catalog and reservation requests advertise that the preview has no backend.
+const expectedUnconfigured = (status, responseUrl) => status === 503 && /\/api\/public\/(catalog|reservations)$/.test(responseUrl)
+
+console.log('\napi (unconfigured preview)')
+for (const [label, fn] of [
+  ['GET /api/health reports unconfigured', async () => {
+    const res = await fetch(`${url}api/health`)
+    const body = await res.json()
+    assert.equal(res.status, 200)
+    assert.equal(body.ok, true)
+    assert.equal(body.configured, false)
+  }],
+  ['GET /api/auth/config reports unconfigured', async () => {
+    const res = await fetch(`${url}api/auth/config`)
+    assert.equal(res.status, 200)
+    assert.equal((await res.json()).configured, false)
+  }],
+  ['GET /api/public/catalog returns 503 not_configured', async () => {
+    const res = await fetch(`${url}api/public/catalog`)
+    assert.equal(res.status, 503)
+    assert.equal((await res.json()).error, 'not_configured')
+  }],
+  ['POST /api/public/reservations returns 503 not_configured (never fakes success)', async () => {
+    const res = await fetch(`${url}api/public/reservations`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    assert.equal(res.status, 503)
+    assert.equal((await res.json()).error, 'not_configured')
+  }],
+  ['GET /api/admin/overview is denied without a session', async () => {
+    const res = await fetch(`${url}api/admin/overview`)
+    assert.equal(res.status, 503)
+    const body = await res.json()
+    assert.equal(body.error, 'not_configured')
+    assert.ok(!JSON.stringify(body).includes('service_role'))
+  }],
+  ['retired legacy endpoints return 410', async () => {
+    const res = await fetch(`${url}api/leads`, { method: 'POST' })
+    assert.equal(res.status, 410)
+  }],
+]) {
+  try {
+    await fn()
+    console.log(`  ok    ${label}`)
+  } catch (e) {
+    failed++
+    console.log(`  FAIL  ${label}\n        ${e.message.split('\n').slice(0, 4).join('\n        ')}`)
+  }
+}
+
 for (const vp of [
   { name: 'desktop', width: 1440, height: 900 },
   { name: 'mobile', width: 390, height: 844, isMobile: true, hasTouch: true },
@@ -20,10 +68,10 @@ for (const vp of [
   const page = await context.newPage()
   page.setDefaultTimeout(8000)
   const problems = []
-  page.on('console', (m) => ['error', 'warning'].includes(m.type()) && problems.push(`console ${m.type()}: ${m.text()} (${m.location().url})`))
+  page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !(m.text().includes('503') && expectedUnconfigured(503, m.location().url)) && problems.push(`console ${m.type()}: ${m.text()} (${m.location().url})`))
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`))
   page.on('requestfailed', (r) => !/ERR_ABORTED/.test(r.failure()?.errorText) && problems.push(`request failed: ${r.url()}`))
-  page.on('response', (r) => r.status() >= 400 && problems.push(`${r.status()}: ${r.url()}`))
+  page.on('response', (r) => r.status() >= 400 && !expectedUnconfigured(r.status(), r.url()) && problems.push(`${r.status()}: ${r.url()}`))
 
   const step = async (label, fn) => {
     try {
@@ -288,11 +336,54 @@ for (const vp of [
     await bot.waitFor({ state: 'detached' })
   })
 
-  await step('no console errors, failed requests or bad responses', async () => assert.deepEqual(problems, []))
+  await step('no console errors, failed requests or bad responses', async () => assert.deepEqual(problems, [], problems.join('\n')))
 
   await page.evaluate(() => scrollTo(0, 0))
   await page.waitForTimeout(800)
   await shot('full', { fullPage: true })
+  await context.close()
+}
+
+// Admin shell in an unconfigured preview: honest setup screen on every route, no login form, no overflow.
+for (const vp of [
+  { name: 'admin-desktop', width: 1440, height: 900 },
+  { name: 'admin-mobile', width: 390, height: 844, isMobile: true, hasTouch: true },
+]) {
+  const { name, width, height, ...device } = vp
+  const context = await browser.newContext({ viewport: { width, height }, ...device })
+  const page = await context.newPage()
+  page.setDefaultTimeout(8000)
+  const problems = []
+  page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !(m.text().includes('503') && expectedUnconfigured(503, m.location().url)) && problems.push(`console ${m.type()}: ${m.text()} (${m.location().url})`))
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`))
+  page.on('requestfailed', (r) => !/ERR_ABORTED/.test(r.failure()?.errorText) && problems.push(`request failed: ${r.url()}`))
+  page.on('response', (r) => r.status() >= 400 && !expectedUnconfigured(r.status(), r.url()) && problems.push(`${r.status()}: ${r.url()}`))
+  const step = async (label, fn) => {
+    try {
+      await fn()
+      console.log(`  ok    ${label}`)
+    } catch (e) {
+      failed++
+      console.log(`  FAIL  ${label}\n        ${e.message.split('\n').slice(0, 4).join('\n        ')}`)
+    }
+  }
+  const shot = (n, opts) => page.screenshot({ path: `${shots}${name}-${n}.png`, ...opts })
+
+  console.log(`\n${name} ${width}x${height}`)
+  for (const route of ['admin', 'admin/login', 'admin/reservations']) {
+    await step(`/${route} shows the honest “not connected” screen (no login form)`, async () => {
+      await page.goto(`${url}${route}`, { waitUntil: 'load' })
+      await page.getByRole('heading', { name: 'Connect the admin backend' }).waitFor()
+      assert.equal(await page.locator('input[type="password"]').count(), 0)
+      assert.equal(await page.getByRole('link', { name: 'Dashboard' }).count(), 0)
+    })
+  }
+  await step('admin has no horizontal overflow', async () => {
+    const [sw, cw] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth])
+    assert.ok(sw <= cw, `scrollWidth ${sw} > ${cw}`)
+  })
+  await shot('not-configured')
+  await step('no console errors, failed requests or bad responses', async () => assert.deepEqual(problems, [], problems.join('\n')))
   await context.close()
 }
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { MessageSquareText, SendHorizontal, X } from 'lucide-react'
 import { answerQuestion, suggestions } from '../lib/assistant'
+import { useCatalog } from '../lib/catalog'
 import LeadForm from './LeadForm'
 
 const welcome = {
@@ -9,6 +10,7 @@ const welcome = {
 }
 
 export default function Assistant() {
+  const { units } = useCatalog()
   const [open, setOpen] = useState(false)
   const [messages, setMessages] = useState([welcome])
   const [draft, setDraft] = useState('')
@@ -51,7 +53,7 @@ export default function Assistant() {
     setTyping(true)
     timer.current = setTimeout(() => {
       setTyping(false)
-      setMessages((m) => [...m, { from: 'bot', ...answerQuestion(question) }])
+      setMessages((m) => [...m, { from: 'bot', ...answerQuestion(question, units) }])
     }, 650)
   }
 

@@ -1,6 +1,9 @@
-import { statuses, units } from '../data/site'
+import { statuses, units as staticUnits } from '../data/site'
 
-const status = (id) => statuses[units.find((u) => u.id === id).status].label.toLowerCase()
+const status = (id, units) => {
+  const unit = units.find((u) => u.id === id)
+  return unit ? (statuses[unit.status]?.label ?? 'Call for Pricing').toLowerCase() : 'call for pricing'
+}
 
 export const suggestions = [
   "Is a 14×40 good for a business?",
@@ -24,8 +27,8 @@ const intents = [
   },
   {
     test: /14\s*(?:'|ft|feet)?\s*(?:x|×|by)\s*40/i,
-    answer: () =>
-      `Yes. A 14' × 40' gives your business 560 sq ft with a concrete floor, power, a 12' × 14' door and 24/7 access. It’s marked “${status('commercial-40')}”, so leave your details and we’ll confirm what’s open.`,
+    answer: (units) =>
+      `Yes. A 14' × 40' gives your business 560 sq ft with a concrete floor, power, a 12' × 14' door and 24/7 access. It’s marked “${status('commercial-40', units)}”, so leave your details and we’ll confirm what’s open.`,
     lead: true,
     need: 'commercial-40',
   },
@@ -90,7 +93,7 @@ const intents = [
   },
 ]
 
-export function answerQuestion(text) {
+export function answerQuestion(text, units = staticUnits) {
   const hit = intents.find((i) => i.test.test(text))
   if (!hit) {
     return {
@@ -98,5 +101,5 @@ export function answerQuestion(text) {
       lead: true,
     }
   }
-  return { text: hit.answer(), lead: !!hit.lead, need: hit.need }
+  return { text: hit.answer(units), lead: !!hit.lead, need: hit.need }
 }
